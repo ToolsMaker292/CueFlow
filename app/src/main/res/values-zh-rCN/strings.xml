@@ -63,6 +63,17 @@
     <string name="prompt_play">播放</string>
     <string name="prompt_pause">暂停</string>
     <string name="prompt_restart">重新开始</string>
+    <string name="prompt_sentence_mode">逐句跟</string>
+    <string name="prompt_sentence_progress">第 %1$d / %2$d 句</string>
+    <string name="prompt_sentence_previous">上一句</string>
+    <string name="prompt_sentence_next">下一句</string>
+    <string name="prompt_sentence_finish">完成</string>
+    <string name="prompt_sentence_exit">退出逐句</string>
+    <string name="prompt_follow_loading">正在加载离线语音模型…</string>
+    <string name="prompt_follow_listening">跟随中：念到哪，高亮到哪</string>
+    <string name="prompt_follow_error">语音识别不可用，可用箭头手动切句</string>
+    <string name="prompt_follow_mic_needed">开启麦克风后，跟随你念到的位置</string>
+    <string name="prompt_follow_mic_action">开启麦克风</string>
     <string name="prompt_mirror_horizontal">水平镜像</string>
     <string name="prompt_mirror_vertical">垂直镜像</string>
     <string name="prompt_speed">速度</string>
@@ -155,16 +166,7 @@
     <string name="import_ocr_busy_title">正在本地识别</string>
     <string name="import_ocr_busy_body">正在运行离线 OCR，较大的扫描件可能需要一会儿。</string>
     <string name="home_photo_ocr">拍照识别</string>
-    <string name="photo_ocr_title">拍照识别</string>
-    <string name="photo_ocr_hint">把要识别的文字放进框内，保持光线均匀。</string>
-    <string name="photo_ocr_capture_description">点击拍摄并识别</string>
-    <string name="photo_ocr_close">关闭</string>
-    <string name="photo_ocr_switch">切换摄像头</string>
-    <string name="photo_ocr_camera_failed">相机启动失败，请重试。</string>
-    <string name="photo_ocr_capture_failed">拍照失败，请重试。</string>
-    <string name="photo_ocr_import_failed">无法从这张照片生成脚本。</string>
-    <string name="photo_ocr_no_text">没有识别到文字，请调整光线或取景范围。</string>
-    <string name="photo_ocr_permission_title">相机权限</string>
+    <string name="photo_ocr_camera_failed">系统相机启动失败，请重试。</string>
     <string name="photo_ocr_permission_body">拍照识别需要相机权限，可以在系统设置中开启。</string>
 
     <string name="loading">加载中……</string>

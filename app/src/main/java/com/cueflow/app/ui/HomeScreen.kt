@@ -76,6 +76,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,6 +87,7 @@ import com.cueflow.app.data.ReadingTime
 import com.cueflow.app.data.Script
 import com.cueflow.app.data.DocumentImportError
 import com.cueflow.app.data.DocumentImportException
+import java.io.File
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,7 +98,6 @@ fun HomeScreen(
     onEditScript: (String) -> Unit,
     onPlayScript: (String) -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenPhotoOcr: () -> Unit,
     notify: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -107,12 +108,90 @@ fun HomeScreen(
     var pendingDelete by remember { mutableStateOf<Script?>(null) }
     var exportTarget by remember { mutableStateOf<Script?>(null) }
     var importBusy by remember { mutableStateOf(false) }
+    var pendingPhotoFile by remember { mutableStateOf<File?>(null) }
+    var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
+
+    fun importFrom(uri: Uri, cleanup: File? = null) {
+        importBusy = true
+        scope.launch {
+            try {
+                viewModel.importDocument(uri).fold(
+                    onSuccess = { imported ->
+                        notify(
+                            context.getString(
+                                if (imported.truncated) {
+                                    R.string.import_document_truncated
+                                } else {
+                                    R.string.import_document_success
+                                },
+                                imported.title,
+                            ),
+                        )
+                    },
+                    onFailure = { error ->
+                        val message = when ((error as? DocumentImportException)?.reason) {
+                            DocumentImportError.NO_TEXT -> R.string.import_document_no_text
+                            DocumentImportError.TOO_LARGE -> R.string.import_document_too_large
+                            DocumentImportError.UNSUPPORTED ->
+                                R.string.import_document_unsupported
+                            DocumentImportError.OCR_FAILED -> R.string.import_document_ocr_failed
+                            else -> R.string.import_document_failed
+                        }
+                        notify(context.getString(message))
+                    },
+                )
+            } finally {
+                importBusy = false
+                cleanup?.delete()
+            }
+        }
+    }
+
+    val systemCameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture(),
+    ) { success ->
+        val file = pendingPhotoFile
+        val uri = pendingPhotoUri
+        pendingPhotoFile = null
+        pendingPhotoUri = null
+        if (success && file != null && uri != null) {
+            importFrom(uri, cleanup = file)
+        } else {
+            file?.delete()
+        }
+    }
+
+    fun launchSystemCamera() {
+        val directory = File(context.cacheDir, "ocr-photos").apply { mkdirs() }
+        val file = File(directory, "ocr-photo-${System.currentTimeMillis()}.jpg")
+        val uri = try {
+            FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file,
+            )
+        } catch (_: Exception) {
+            file.delete()
+            notify(context.getString(R.string.photo_ocr_camera_failed))
+            return
+        }
+        pendingPhotoFile = file
+        pendingPhotoUri = uri
+        try {
+            systemCameraLauncher.launch(uri)
+        } catch (_: Exception) {
+            pendingPhotoFile = null
+            pendingPhotoUri = null
+            file.delete()
+            notify(context.getString(R.string.photo_ocr_camera_failed))
+        }
+    }
 
     val photoPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            onOpenPhotoOcr()
+            launchSystemCamera()
         } else {
             notify(context.getString(R.string.photo_ocr_permission_body))
         }
@@ -121,40 +200,7 @@ fun HomeScreen(
     val importDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
-        if (uri != null) {
-            importBusy = true
-            scope.launch {
-                try {
-                    viewModel.importDocument(uri).fold(
-                        onSuccess = { imported ->
-                            notify(
-                                context.getString(
-                                    if (imported.truncated) {
-                                        R.string.import_document_truncated
-                                    } else {
-                                        R.string.import_document_success
-                                    },
-                                    imported.title,
-                                ),
-                            )
-                        },
-                        onFailure = { error ->
-                            val message = when ((error as? DocumentImportException)?.reason) {
-                                DocumentImportError.NO_TEXT -> R.string.import_document_no_text
-                                DocumentImportError.TOO_LARGE -> R.string.import_document_too_large
-                                DocumentImportError.UNSUPPORTED ->
-                                    R.string.import_document_unsupported
-                                DocumentImportError.OCR_FAILED -> R.string.import_document_ocr_failed
-                                else -> R.string.import_document_failed
-                            }
-                            notify(context.getString(message))
-                        },
-                    )
-                } finally {
-                    importBusy = false
-                }
-            }
-        }
+        if (uri != null) importFrom(uri)
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -274,7 +320,7 @@ fun HomeScreen(
                                 Manifest.permission.CAMERA,
                             ) == PackageManager.PERMISSION_GRANTED
                         ) {
-                            onOpenPhotoOcr()
+                            launchSystemCamera()
                         } else {
                             photoPermissionLauncher.launch(Manifest.permission.CAMERA)
                         }

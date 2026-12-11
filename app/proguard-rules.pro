@@ -24,3 +24,7 @@
 
 # PDFBox optional BouncyCastle signing/encryption support is excluded.
 -dontwarn org.bouncycastle.**
+
+# sherpa-onnx JNI bindings are called by native code.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-dontwarn com.k2fsa.sherpa.onnx.**

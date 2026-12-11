@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -40,13 +41,21 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.FormatListNumbered
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -55,12 +64,16 @@ import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -76,6 +89,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -132,6 +146,7 @@ fun PromptScreen(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
+    val followListState = rememberLazyListState()
 
     var speed by rememberSaveable(script.id) { mutableIntStateOf(settings.defaultSpeed) }
     var fontSize by rememberSaveable(script.id) { mutableIntStateOf(settings.defaultFontSize) }
@@ -143,6 +158,11 @@ fun PromptScreen(
     var finished by rememberSaveable(script.id) { mutableStateOf(false) }
     var controlsVisible by rememberSaveable(script.id) { mutableStateOf(true) }
     var interactionTick by remember { mutableIntStateOf(0) }
+    val sentences = remember(script.content) { SentenceSplitter.split(script.content) }
+    val sentenceAligner = remember(sentences) { SentenceAligner(sentences) }
+    var sentenceMode by rememberSaveable(script.id) { mutableStateOf(false) }
+    var sentenceIndex by rememberSaveable(script.id) { mutableIntStateOf(0) }
+    var speechStatus by remember { mutableStateOf<SherpaSpeechEngine.Status?>(null) }
 
     val context = LocalContext.current
     var cameraEnabled by rememberSaveable(script.id) { mutableStateOf(false) }
@@ -160,6 +180,12 @@ fun PromptScreen(
     var cameraRecording by remember { mutableStateOf(false) }
     var cameraStartRequest by remember { mutableIntStateOf(0) }
     var cameraOffset by remember(script.id) { mutableStateOf<IntOffset?>(null) }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        audioGranted = granted
+    }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
@@ -208,6 +234,11 @@ fun PromptScreen(
             else (scrollState.value.toFloat() / scrollState.maxValue.toFloat()).coerceIn(0f, 1f)
         }
     }
+    val effectiveProgress = if (sentenceMode && sentences.isNotEmpty()) {
+        (sentenceIndex + 1).toFloat() / sentences.size.toFloat()
+    } else {
+        progress
+    }
 
     val activity = remember(view) { view.context.findActivity() }
     val window = activity?.window
@@ -235,11 +266,95 @@ fun PromptScreen(
         }
     }
 
-    BackHandler(onBack = onClose)
+    BackHandler {
+        if (sentenceMode) {
+            sentenceMode = false
+            controlsVisible = true
+        } else {
+            onClose()
+        }
+    }
 
     fun markInteraction() {
         interactionTick++
         controlsVisible = true
+    }
+
+    fun enterSentenceMode() {
+        if (sentences.isEmpty()) return
+        isPlaying = false
+        countdown = 0
+        finished = false
+        hasPlayed = false
+        sentenceAligner.reset()
+        speechStatus = null
+        sentenceIndex = 0
+        sentenceMode = true
+        controlsVisible = true
+        if (!audioGranted) {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        interactionTick++
+    }
+
+    fun exitSentenceMode() {
+        sentenceMode = false
+        speechStatus = null
+        controlsVisible = true
+        interactionTick++
+    }
+
+    fun nextSentence() {
+        if (sentenceIndex < sentences.lastIndex) {
+            sentenceIndex = sentenceAligner.jumpTo(sentenceIndex + 1)
+        } else {
+            sentenceMode = false
+            finished = true
+            controlsVisible = true
+        }
+        interactionTick++
+    }
+
+    fun previousSentence() {
+        if (sentenceIndex > 0) {
+            sentenceIndex = sentenceAligner.jumpTo(sentenceIndex - 1)
+        }
+        interactionTick++
+    }
+
+    val latestPartialText by rememberUpdatedState { text: String ->
+        sentenceIndex = sentenceAligner.update(text)
+    }
+    val latestSpeechStatus by rememberUpdatedState { status: SherpaSpeechEngine.Status ->
+        speechStatus = status
+    }
+    val speechEngine = remember(context) {
+        SherpaSpeechEngine(
+            context = context.applicationContext,
+            onPartialText = { latestPartialText(it) },
+            onStatus = { latestSpeechStatus(it) },
+        )
+    }
+
+    LaunchedEffect(sentenceMode, audioGranted) {
+        if (sentenceMode && audioGranted) {
+            speechEngine.start()
+        } else {
+            speechEngine.stop()
+        }
+    }
+
+    LaunchedEffect(sentenceIndex, sentenceMode) {
+        if (sentenceMode && sentences.isNotEmpty()) {
+            followListState.animateScrollToItem(
+                sentenceIndex.coerceIn(0, sentences.lastIndex),
+            )
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { speechEngine.release() }
     }
 
     fun startCountdownOrPlay() {
@@ -295,8 +410,8 @@ fun PromptScreen(
         }
     }
 
-    LaunchedEffect(isPlaying, speed) {
-        if (!isPlaying) return@LaunchedEffect
+    LaunchedEffect(isPlaying, speed, sentenceMode) {
+        if (!isPlaying || sentenceMode) return@LaunchedEffect
         var previousFrame = 0L
         while (isActive && isPlaying) {
             val frame = withFrameNanos { it }
@@ -352,37 +467,93 @@ fun PromptScreen(
             // Keeps the final line on the reading guide when playback reaches the end.
             val bottomSpace = maxHeight * 0.66f
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = if (mirrorH) -1f else 1f
-                        scaleY = if (mirrorV) -1f else 1f
-                    }
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = horizontalPadding),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Spacer(Modifier.height(topSpace))
-                Text(
-                    text = script.content,
-                    color = PromptText,
-                    fontSize = fontSize.sp,
-                    lineHeight = (fontSize * settings.defaultLineHeight).sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Start,
-                    letterSpacing = 0.2.sp,
+            if (sentenceMode) {
+                val index = sentenceIndex.coerceIn(0, (sentences.size - 1).coerceAtLeast(0))
+                LazyColumn(
+                    state = followListState,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 1_100.dp),
-                )
-                Spacer(Modifier.height(bottomSpace))
-            }
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = if (mirrorH) -1f else 1f
+                            scaleY = if (mirrorV) -1f else 1f
+                        },
+                    contentPadding = PaddingValues(
+                        start = horizontalPadding,
+                        end = horizontalPadding,
+                        top = topSpace,
+                        bottom = maxHeight * 0.24f,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    itemsIndexed(
+                        items = sentences,
+                        key = { itemIndex, _ -> itemIndex },
+                    ) { itemIndex, sentence ->
+                        val isCurrent = itemIndex == index
+                        val isPast = itemIndex < index
+                        val color = when {
+                            isCurrent -> PromptText
+                            isPast -> PromptText.copy(alpha = 0.32f)
+                            else -> PromptText.copy(alpha = 0.58f)
+                        }
+                        Text(
+                            text = sentence,
+                            color = color,
+                            fontSize = (if (isCurrent) fontSize + 2 else fontSize).coerceAtMost(64).sp,
+                            lineHeight = (
+                                (if (isCurrent) fontSize + 2 else fontSize) *
+                                    settings.defaultLineHeight
+                                ).sp,
+                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                            textAlign = TextAlign.Start,
+                            letterSpacing = 0.2.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    color = if (isCurrent) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = if (mirrorH) -1f else 1f
+                            scaleY = if (mirrorV) -1f else 1f
+                        }
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = horizontalPadding),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Spacer(Modifier.height(topSpace))
+                    Text(
+                        text = script.content,
+                        color = PromptText,
+                        fontSize = fontSize.sp,
+                        lineHeight = (fontSize * settings.defaultLineHeight).sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Start,
+                        letterSpacing = 0.2.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 1_100.dp),
+                    )
+                    Spacer(Modifier.height(bottomSpace))
+                }
 
-            ReadingGuide(
-                topOffset = maxHeight * 0.34f,
-                modifier = Modifier.fillMaxWidth(),
-            )
+                ReadingGuide(
+                    topOffset = maxHeight * 0.34f,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
 
             AnimatedVisibility(
                 visible = controlsVisible,
@@ -420,7 +591,7 @@ fun PromptScreen(
             ) {
                 TopControls(
                     title = script.title.ifBlank { stringResource(R.string.script_untitled) },
-                    progress = progress,
+                    progress = effectiveProgress,
                     onClose = onClose,
                     onCamera = ::openCamera,
                     cameraEnabled = cameraEnabled,
@@ -617,45 +788,64 @@ fun PromptScreen(
                     .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 12.dp),
             ) {
-                PlaybackControls(
-                    speed = speed,
-                    fontSize = fontSize,
-                    mirrorH = mirrorH,
-                    mirrorV = mirrorV,
-                    isPlaying = isPlaying,
-                    countdown = countdown,
-                    onSpeedChange = {
-                        speed = it.roundToInt().coerceIn(10, 120)
-                        markInteraction()
-                    },
-                    onFontDecrease = {
-                        fontSize = (fontSize - 2).coerceAtLeast(24)
-                        markInteraction()
-                    },
-                    onFontIncrease = {
-                        fontSize = (fontSize + 2).coerceAtMost(64)
-                        markInteraction()
-                    },
-                    onToggleMirrorH = {
-                        mirrorH = !mirrorH
-                        markInteraction()
-                    },
-                    onToggleMirrorV = {
-                        mirrorV = !mirrorV
-                        markInteraction()
-                    },
-                    onRestart = {
-                        scope.launch {
-                            isPlaying = false
-                            countdown = 0
-                            finished = false
-                            hasPlayed = false
-                            scrollState.scrollTo(0)
-                        }
-                        markInteraction()
-                    },
-                    onTogglePlay = ::togglePlayback,
-                )
+                if (sentenceMode) {
+                    SentenceModeControls(
+                        index = sentenceIndex,
+                        count = sentences.size,
+                        micGranted = audioGranted,
+                        status = speechStatus,
+                        onPrevious = ::previousSentence,
+                        onNext = ::nextSentence,
+                        onRequestMic = {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        },
+                        onExit = ::exitSentenceMode,
+                    )
+                } else {
+                    PlaybackControls(
+                        speed = speed,
+                        fontSize = fontSize,
+                        mirrorH = mirrorH,
+                        mirrorV = mirrorV,
+                        isPlaying = isPlaying,
+                        countdown = countdown,
+                        sentenceCount = sentences.size,
+                        onSpeedChange = {
+                            speed = it.roundToInt().coerceIn(10, 120)
+                            markInteraction()
+                        },
+                        onFontDecrease = {
+                            fontSize = (fontSize - 2).coerceAtLeast(24)
+                            markInteraction()
+                        },
+                        onFontIncrease = {
+                            fontSize = (fontSize + 2).coerceAtMost(64)
+                            markInteraction()
+                        },
+                        onToggleMirrorH = {
+                            mirrorH = !mirrorH
+                            markInteraction()
+                        },
+                        onToggleMirrorV = {
+                            mirrorV = !mirrorV
+                            markInteraction()
+                        },
+                        onRestart = {
+                            scope.launch {
+                                isPlaying = false
+                                countdown = 0
+                                finished = false
+                                hasPlayed = false
+                                sentenceMode = false
+                                sentenceIndex = 0
+                                scrollState.scrollTo(0)
+                            }
+                            markInteraction()
+                        },
+                        onStartSentenceMode = ::enterSentenceMode,
+                        onTogglePlay = ::togglePlayback,
+                    )
+                }
             }
         }
     }
@@ -770,6 +960,135 @@ private fun TopControls(
 }
 
 @Composable
+private fun SentenceModeControls(
+    index: Int,
+    count: Int,
+    micGranted: Boolean,
+    status: SherpaSpeechEngine.Status?,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onRequestMic: () -> Unit,
+    onExit: () -> Unit,
+) {
+    Surface(
+        color = PromptPanel,
+        contentColor = PromptText,
+        shape = RoundedCornerShape(28.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, PromptPanelBorder),
+        shadowElevation = 12.dp,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.prompt_sentence_progress,
+                        (index + 1).coerceAtMost(count.coerceAtLeast(1)),
+                        count,
+                    ),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Spacer(Modifier.weight(1f))
+                TextButton(
+                    onClick = onExit,
+                    modifier = Modifier.testTag("prompt_sentence_exit"),
+                ) {
+                    Text(stringResource(R.string.prompt_sentence_exit))
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = onPrevious,
+                    enabled = index > 0,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = PromptText,
+                        disabledContentColor = PromptText.copy(alpha = 0.42f),
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                        .testTag("prompt_sentence_previous"),
+                ) {
+                    Icon(
+                        Icons.Rounded.ArrowBack,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.prompt_sentence_previous))
+                }
+                Button(
+                    onClick = onNext,
+                    modifier = Modifier
+                        .weight(1.15f)
+                        .height(50.dp)
+                        .testTag("prompt_sentence_next"),
+                ) {
+                    Text(
+                        stringResource(
+                            if (index >= count - 1) R.string.prompt_sentence_finish
+                            else R.string.prompt_sentence_next,
+                        ),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        Icons.Rounded.ArrowForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Icon(
+                    imageVector = if (micGranted) Icons.Rounded.Mic else Icons.Rounded.MicOff,
+                    contentDescription = null,
+                    tint = if (status == SherpaSpeechEngine.Status.LISTENING) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        PromptText.copy(alpha = 0.55f)
+                    },
+                    modifier = Modifier.size(17.dp),
+                )
+                Text(
+                    text = stringResource(
+                        when {
+                            !micGranted -> R.string.prompt_follow_mic_needed
+                            status == SherpaSpeechEngine.Status.LOADING ->
+                                R.string.prompt_follow_loading
+                            status == SherpaSpeechEngine.Status.ERROR ->
+                                R.string.prompt_follow_error
+                            else -> R.string.prompt_follow_listening
+                        },
+                    ),
+                    color = PromptText.copy(alpha = 0.6f),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!micGranted) {
+                    TextButton(onClick = onRequestMic) {
+                        Text(stringResource(R.string.prompt_follow_mic_action))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PlaybackControls(
     speed: Int,
     fontSize: Int,
@@ -777,12 +1096,14 @@ private fun PlaybackControls(
     mirrorV: Boolean,
     isPlaying: Boolean,
     countdown: Int,
+    sentenceCount: Int,
     onSpeedChange: (Float) -> Unit,
     onFontDecrease: () -> Unit,
     onFontIncrease: () -> Unit,
     onToggleMirrorH: () -> Unit,
     onToggleMirrorV: () -> Unit,
     onRestart: () -> Unit,
+    onStartSentenceMode: () -> Unit,
     onTogglePlay: () -> Unit,
 ) {
     val speedDescription = stringResource(R.string.prompt_speed)
@@ -942,6 +1263,22 @@ private fun PlaybackControls(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                FilledTonalButton(
+                    onClick = onStartSentenceMode,
+                    enabled = sentenceCount > 0,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("prompt_sentence_mode"),
+                ) {
+                    Icon(
+                        Icons.Rounded.FormatListNumbered,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.prompt_sentence_mode))
+                }
+                Spacer(Modifier.width(12.dp))
                 FilledIconButton(
                     onClick = onTogglePlay,
                     modifier = Modifier

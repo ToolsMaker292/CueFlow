@@ -22,8 +22,8 @@ android {
         applicationId = "com.cueflow.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.1.2 SP2"
+        versionCode = 11
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -48,10 +48,18 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            ndk {
+                // x86_64 is only needed by the emulator used for verification.
+                abiFilters += listOf("arm64-v8a", "x86_64")
+            }
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            ndk {
+                // Keep the phone APK small: 64-bit ARM only.
+                abiFilters += listOf("arm64-v8a")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -74,6 +82,10 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+        jniLibs {
+            // Compress native libraries in the APK; they are extracted on install.
+            useLegacyPackaging = true
+        }
     }
 
     testOptions {
@@ -83,6 +95,8 @@ android {
     lint {
         abortOnError = true
         checkReleaseBuilds = true
+        // Release is intentionally arm64-only to keep the ASR APK small.
+        disable += "ChromeOsAbiSupport"
     }
 }
 
@@ -126,6 +140,8 @@ dependencies {
     implementation(libs.pdfbox.android) {
         exclude(group = "org.bouncycastle")
     }
+    // Offline Chinese streaming ASR; model is in assets/speech.
+    implementation(files("libs/sherpa-onnx-1.13.2.jar"))
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
