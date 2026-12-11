@@ -42,7 +42,7 @@ CueFlow 是一个完全离线的开源 Android 提词器。没有账号、没有
 构建好的安装包：
 
 - `releases/CueFlow-1.3.0.apk`（最新正式签名版，离线语音跟随 + 系统相机，arm64）
-- 旧版本 `1.2.2`、`1.2.1`、`1.2.0`、`1.1.2-SP2`、`1.1.2`、`1.1.1`、`1.1.0`、`1.0.2`、`1.0.1`、`1.0.0` 保留在 GitHub Releases，可回退
+- 旧版本 `1.1.2-SP2`、`1.1.2`、`1.1.1`、`1.1.0`、`1.0.2`、`1.0.1`、`1.0.0` 保留在 GitHub Releases，可回退
 - `app/build/outputs/apk/debug/app-debug.apk`（调试签名，适合开发调试）
 - `app/build/outputs/apk/release/app-release.apk`（AGP 输出目录）
 

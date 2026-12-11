@@ -6,11 +6,13 @@ CueFlow 1.3.0 — 本地离线语音跟随：念到哪，当前句高亮到哪�
 
 - `CueFlow-1.3.0.apk`（最新正式签名版，arm64-v8a，Android 7.0+）
 - 旧版本保留：
-  - [v1.2.2](https://github.com/ToolsMaker292/CueFlow/releases/tag/v1.2.2)
-  - [v1.2.1](https://github.com/ToolsMaker292/CueFlow/releases/tag/v1.2.1)
-  - [v1.2.0](https://github.com/ToolsMaker292/CueFlow/releases/tag/v1.2.0)
   - [v1.1.2-SP2](https://github.com/ToolsMaker292/CueFlow/releases/tag/v1.1.2-SP2)
   - [v1.1.2](https://github.com/ToolsMaker292/CueFlow/releases/tag/v1.1.2)
+  - [v1.1.1](https://github.com/ToolsMaker292/CueFlow/releases/tag/v1.1.1)
+  - [v1.1.0](https://github.com/ToolsMaker292/CueFlow/releases/tag/v1.1.0)
+  - [v1.0.2](https://github.com/ToolsMaker292/CueFlow/releases/tag/v1.0.2)
+  - [v1.0.1](https://github.com/ToolsMaker292/CueFlow/releases/tag/v1.0.1)
+  - [v1.0.0](https://github.com/ToolsMaker292/CueFlow/releases/tag/v1.0.0)
 
 ## 本次更新
 
